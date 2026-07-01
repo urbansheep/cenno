@@ -1,0 +1,7 @@
+interface:
+  display_name: "cenno"
+  short_description: "Ask users through cenno panels"
+  default_prompt: "Use $cenno when you need a structured answer from the human user through cenno."
+
+policy:
+  allow_implicit_invocation: true

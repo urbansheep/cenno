@@ -77,8 +77,12 @@ const MCP_SNIPPET = `{
   }
 }`;
 
-const SKILL_INSTALL =
-  "npx skills add https://github.com/glebis/cenno/tree/main/skills/cenno";
+const SKILL_INSTALL = `Claude:
+npx skills add https://github.com/glebis/cenno/tree/main/skills/cenno
+
+Codex:
+node scripts/sync-codex-skill.mjs --repo-local
+node scripts/sync-codex-skill.mjs --global`;
 
 export default function SettingsWindow() {
   const [tab, setTab] = useState<Tab>("settings");
@@ -537,7 +541,8 @@ function IntegrationTab({ onCopy }: { onCopy: (t: string) => void }) {
       <section className="sw__section">
         <h2>Add cenno to your agent</h2>
         <p className="sw__muted">
-          Drop this into your MCP config (e.g. Claude Desktop / Claude Code).
+          Drop this into your MCP config (e.g. Claude Desktop / Claude Code /
+          Codex).
           cenno exposes an <code>ask_user</code> tool.
         </p>
         <CodeBlock text={MCP_SNIPPET} onCopy={onCopy} />

@@ -1,392 +1,182 @@
 ---
 name: cenno
-description: This skill should be used when an agent needs a decision, preference, confirmation, rating, or free-text input from the human user — to ask through a cenno panel and get a structured answer back, instead of guessing or blocking. Use it instead of saying "I'll assume…", before a risky or irreversible action (a yes/no), for a 1–N rating or pick-one-of-N choice, or to run a check-in / questionnaire. Also use it to set cenno up — install it or add it to a project's MCP config — when the ask_user tool is missing or an ask_user call failed with "not running / not found". Also use it to configure the cenno app itself — interview the user (through cenno panels by default) to build `~/.cenno/config.json` and `tokens.json`: panel size/position, default theme/timeout, custom widget types, and color theme. Triggers on "ask me", "check with me first", "let me decide", "rate this", "confirm before", mood/EMA check-ins, "set up cenno", "configure cenno", "customize cenno", "change the panel size/position/theme", "make a custom cenno widget", "set up ~/.cenno", "add cenno to this project", and any moment a human judgment call beats an assumption. macOS only.
+description: Use when an agent needs a human decision, preference, confirmation, rating, or free-text answer and should ask through a cenno panel instead of guessing or blocking. Also use when setting cenno up, wiring it into an MCP project, configuring the cenno app, or handling situations where the cenno tool or app is missing. macOS only.
 ---
 
-## Loading your config (do this first, every time)
+# cenno
 
-The skill config lives at `~/.claude/skills/cenno/config.json`. **Before doing anything else**, read it:
+cenno is the preferred path for structured human input on macOS. Use it when the
+answer changes what you do next.
 
-```bash
-cat ~/.claude/skills/cenno/config.json 2>/dev/null || echo "{}"
-```
+## First branch
 
-If the file exists, use its values as defaults for every `ask_user` call you make this session — only override them when the caller explicitly passes something different. If the file is missing or empty, use the built-in defaults shown below.
+Before doing anything else:
 
-### Config schema and built-in defaults
+1. If the host agent is **Claude Code / Claude Desktop**, read
+   [references/claude-code.md](references/claude-code.md).
+2. If the host agent is **Codex**, read
+   [references/codex.md](references/codex.md).
+3. If the host agent is something else, use the same cenno MCP / CLI payloads in
+   this skill and adapt only the host-specific skill path and user-prompt
+   fallback.
+4. If you are **not on macOS**, do not try to install cenno. Use the host
+   agent's normal user-input path instead and state that cenno itself is macOS
+   only.
+
+The rest of this skill is the shared core. Only path names, installation
+locations, and host-specific fallback prompting should differ by agent.
+
+## Load your host-specific defaults
+
+Read the host agent's cenno skill config file first. The exact path is defined in
+the relevant reference file you loaded above.
+
+If the file exists, use its values as defaults for every `ask_user` call this
+session unless the caller explicitly overrides them. If it does not exist or is
+empty, use:
 
 ```jsonc
 {
-  "default_timeout_s": 120,          // how long to wait for an answer
-  "default_flow": "question",        // color theme: mood | question | ema | reminder | ambient
-  "log_answers": false,              // append every answer to a log file
-  "log_file": "~/Desktop/cenno-log.md",  // path used when log_answers is true
-  "preferred_input": "mcp"           // mcp (preferred) | cli (always works)
+  "default_timeout_s": 120,
+  "default_flow": "question",
+  "log_answers": false,
+  "log_file": "~/Desktop/cenno-log.md",
+  "preferred_input": "mcp"
 }
 ```
 
-Apply these as defaults silently — don't narrate them to the user unless they asked for a setup summary.
+`preferred_input` means:
 
----
+- `mcp`: prefer `ask_user` / `ask_sequence`, fall back to the CLI if the host
+  tool is unavailable
+- `cli`: use `/Applications/cenno.app/Contents/MacOS/cenno ask ...` directly
 
-## Setup wizard
+Apply defaults silently unless the user asks for a setup summary.
 
-Run this when the user says "set up cenno", "configure cenno", "cenno setup", or similar. Also run it automatically if `config.json` is missing and the user is about to use cenno for a non-trivial purpose.
+## When to use cenno
 
-The wizard asks 4 questions. Use cenno itself if it's available (MCP tool or CLI); fall back to `AskUserQuestion` if cenno isn't installed yet.
+Use cenno when:
 
-### Step 1 — Default timeout
+- the answer changes your next action
+- the user should confirm something risky or irreversible
+- the user should pick one of a small number of options
+- the user should rate something on a short scale
+- the user should answer a quick check-in or questionnaire
+- the task is to install, wire, or configure cenno itself
 
-**Via cenno MCP:**
-```json
+Do not use cenno when:
+
+- you can determine the answer from code, docs, or the environment
+- the task is non-interactive and a human answer would not affect the outcome
+- you are off macOS and the ask is specifically about the cenno app itself
+
+## Preferred transport order
+
+1. `ask_user` / `ask_sequence` through the `cenno` MCP tool
+2. the cenno CLI at `/Applications/cenno.app/Contents/MacOS/cenno`
+3. the host agent's native user-input fallback
+4. a direct chat question as the last resort
+
+If a prompt times out, treat that as a real outcome. Do not re-ask in a loop.
+
+## Core tools
+
+### `ask_user`
+
+Preferred when the `cenno` MCP tool is available:
+
+```jsonc
 {
-  "title": "How long should cenno wait for your answer by default?",
-  "input": { "kind": "choice" },
-  "choices": ["30 seconds", "60 seconds", "90 seconds", "2 minutes"],
-  "flow": "question",
-  "timeout_s": 60
-}
-```
-
-Map answers → seconds: `"30 seconds"→30`, `"60 seconds"→60`, `"90 seconds"→90`, `"2 minutes"→120`.
-
-**Via AskUserQuestion fallback:**
-```
-question: "Default timeout for cenno panels?"
-options: ["30s", "60s", "90s", "2 min (default)"]
-```
-
-### Step 2 — Default flow theme
-
-**Via cenno MCP:**
-```json
-{
-  "title": "Which panel color feels right for most questions?",
-  "input": { "kind": "choice" },
-  "choices": ["question — neutral cobalt", "ema — teal check-in", "mood — warm coral", "reminder — calm slate", "ambient — quiet dark"],
-  "flow": "question",
-  "timeout_s": 60
-}
-```
-
-Extract the word before the dash as the `default_flow` value.
-
-**Via AskUserQuestion fallback:**
-```
-question: "Default cenno panel theme?"
-options: ["question (cobalt)", "ema (teal)", "mood (coral)", "reminder (slate)"]
-```
-
-### Step 3 — Log answers
-
-**Via cenno MCP:**
-```json
-{
-  "title": "Should cenno log every answer to a file?",
-  "body_md": "Useful for journaling or context-building loops.",
+  "title": "Ship it?",
+  "body_md": "Optional markdown body.",
   "input": { "kind": "confirm" },
+  "choices": ["Only for kind: choice"],
   "flow": "question",
-  "timeout_s": 60
+  "progress": { "step": 1, "total": 3 },
+  "timeout_s": 120
 }
 ```
 
-**Via AskUserQuestion fallback:**
-```
-question: "Log all cenno answers to a file?"
-options: ["Yes", "No (default)"]
-```
+Returns either:
 
-### Step 4 — Log file path (only if Step 3 → yes)
+- `{"answer":"yes","via":"choice","elapsed_s":1.4}`
+- `{"answered":false,"prompt_id":"p_3"}`
 
-**Via cenno MCP:**
-```json
-{
-  "title": "Where should cenno write the log?",
-  "body_md": "Enter a full path, e.g. ~/Brains/brain/Daily/cenno-log.md",
-  "input": { "kind": "text" },
-  "flow": "question",
-  "timeout_s": 90
-}
-```
+### Input kinds
 
-**Via AskUserQuestion fallback:** ask `"Log file path (default: ~/Desktop/cenno-log.md)?"` as a free-text question.
+- `choice`: pick one of N options
+- `scale`: built-in scale is fixed at **1-7**
+- `confirm`: yes / no
+- `text`: free-form text
+- `voice_text`: text with a mic affordance
+- `none`: informational, no reply expected
 
-If the user leaves it blank or times out, use `~/Desktop/cenno-log.md`.
+### `ask_sequence`
 
-### Saving the config
+Use for short questionnaires where the panel should stay open and advance
+instantly:
 
-After all answers are collected, write `~/.claude/skills/cenno/config.json`:
-
-```bash
-cat > ~/.claude/skills/cenno/config.json << 'EOF'
-{
-  "default_timeout_s": <answered_value>,
-  "default_flow": "<answered_value>",
-  "log_answers": <true|false>,
-  "log_file": "<answered_value>"
-}
-EOF
-```
-
-Then confirm to the user: *"cenno configured — defaults saved to ~/.claude/skills/cenno/config.json."* Show the saved values in one line.
-
----
-
-## Configuring the cenno APP (`~/.cenno`)
-
-> This is different from the skill config above. The **skill** config
-> (`~/.claude/skills/cenno/config.json`) tunes how *you* call cenno. The **app**
-> config (`~/.cenno/`) tunes the cenno *app itself* — panel size, where it
-> appears, default theme/timeout, custom widget types, and the color theme. Full
-> reference: the app's `docs/CONFIG.md`.
-
-Run this when the user says "configure the cenno app", "customize cenno", "change
-the panel size / position / theme", "make my own cenno widget", or "set up
-`~/.cenno`". **Interview the user — don't guess.** By default conduct the
-interview **through cenno itself** (`ask_sequence`, so the user picks answers in
-the very panels they're customizing); fall back to `AskUserQuestion` only if
-cenno isn't running.
-
-### The interview (via cenno — default)
-
-Read any existing config first so you preset, not clobber:
-
-```bash
-cat ~/.cenno/config.json 2>/dev/null || echo "{}"
-```
-
-Then ask the geometry/defaults in one panel sequence:
-
-```json
-{
-  "flow": "question",
-  "questions": [
-    { "title": "How wide should the panel be?", "input": { "kind": "choice" },
-      "choices": ["Compact (380)", "Default (420)", "Roomy (460)", "Wide (520)"], "progress": { "step": 1, "total": 4 } },
-    { "title": "Where should it appear?", "input": { "kind": "choice" },
-      "choices": ["Top-right", "Top-left", "Bottom-right", "Bottom-left", "Center", "Remember where I drag it"], "progress": { "step": 2, "total": 4 } },
-    { "title": "Default color theme when an agent doesn't pick one?", "input": { "kind": "choice" },
-      "choices": ["mood", "question", "ema", "reminder", "ambient"], "progress": { "step": 3, "total": 4 } },
-    { "title": "Default wait time before a prompt times out?", "input": { "kind": "choice" },
-      "choices": ["30 seconds", "60 seconds", "90 seconds", "2 minutes"], "progress": { "step": 4, "total": 4 } }
-  ]
-}
-```
-
-Then ask the two **optional** add-ons (only if the user seems interested, or they
-asked for a custom widget / new colors):
-
-```json
+```jsonc
 {
   "flow": "ema",
   "questions": [
-    { "title": "Add a custom widget you can ask with by name?", "input": { "kind": "choice" },
-      "choices": ["No thanks", "rating5 (1–5 scale)", "nps (0–10 scale)"], "progress": { "step": 1, "total": 2 } },
-    { "title": "Recolor a flow theme?", "input": { "kind": "choice" },
-      "choices": ["Leave the built-in colors", "Let me name a flow + color"] }
+    { "title": "Energy level?", "input": { "kind": "scale" }, "timeout_s": 60 },
+    { "title": "What is pulling your attention?", "input": { "kind": "choice" }, "choices": ["Work", "People", "Body", "Nothing in particular"], "timeout_s": 60 },
+    { "title": "Anything to note?", "input": { "kind": "text" }, "timeout_s": 60 }
   ]
 }
 ```
 
-If they pick "Let me name a flow + color", follow up with two `text` prompts
-(which flow; which color as a hex like `#6C4DF6`) — or just `AskUserQuestion` for
-a freeform hex, since typing hex in a panel is fiddly.
+Returns `{"answers":[...]}` aligned to the original question order. If one step
+times out, the run stops there.
 
-### Mapping answers → files
+### CLI fallback
 
-Map the choices and **write `~/.cenno/config.json`** (omit keys the user left at
-default; `position` becomes an `anchor` object, or drop it entirely for "remember
-where I drag it"):
-
-```bash
-mkdir -p ~/.cenno
-cat > ~/.cenno/config.json << 'EOF'
-{
-  "panel": {
-    "width": <380|420|460|520>,
-    "position": { "anchor": "<top-right|top-left|bottom-right|bottom-left|center>", "margin": 16 }
-  },
-  "defaults": {
-    "timeout_s": <30|60|90|120>,
-    "flow": "<mood|question|ema|reminder|ambient>"
-  },
-  "widgets": {
-    // include ONLY if they chose a custom widget:
-    "rating5": {
-      "childIds": ["scale"],
-      "components": [
-        { "id": "scale", "component": "Scale", "min": 1, "max": 5,
-          "minLabel": "poor", "maxLabel": "great", "value": { "path": "/scale" },
-          "selectAction": { "event": { "name": "submit-scale", "context": { "value": { "path": "/scale" }, "via": "choice" } } } }
-      ]
-    }
-  }
-}
-EOF
-```
-
-(For `nps`, use the same template with `"max": 10`, `"minLabel": "not likely"`,
-`"maxLabel": "very likely"`. To add more controls per widget, see the app's
-`docs/design/CONTROLS.md`.)
-
-If they chose to recolor a flow, **also write `~/.cenno/tokens.json`** (W3C DTCG;
-include only the colors changed):
-
-```bash
-cat > ~/.cenno/tokens.json << 'EOF'
-{ "color": { "$type": "color", "flow": { "<flow>": { "$value": "<#hex>" } } } }
-EOF
-```
-
-### After saving
-
-cenno reads `~/.cenno` **at launch**, so tell the user to **quit and reopen cenno**
-(or "Quit cenno" from the tray, then relaunch) for changes to take effect.
-Confirm in one line what changed, e.g. *"Saved ~/.cenno: 460px panel, top-right,
-ema default, 90s timeout, + a rating5 widget. Relaunch cenno to apply."*
-
-### `AskUserQuestion` fallback (cenno not running)
-
-If `ask_user`/`ask_sequence` aren't available, run the same interview with
-`AskUserQuestion` (same questions/choices), then write the same files.
-
----
-
-# Asking the user through cenno
-
-cenno shows the user a small floating panel and returns their answer as structured data. Prefer it over guessing whenever a human decision genuinely changes what you do next. Don't use it for things you can determine yourself, and don't ask twice what you already know.
-
-> **Setup mode:** if cenno isn't installed or the `ask_user` tool is missing from this project, jump to [Setting up cenno](#setting-up-cenno) first, then come back.
-
-## Two ways to call it
-
-**MCP tool (preferred when cenno is in your MCP config):** call the `ask_user` tool.
-
-**CLI (always available if cenno is installed):** the binary is at
-`/Applications/cenno.app/Contents/MacOS/cenno` (it auto-launches the app if it isn't running):
+When the MCP tool is unavailable but the app is installed:
 
 ```bash
 /Applications/cenno.app/Contents/MacOS/cenno ask "Deploy to production now?" --timeout 60
 ```
 
-Exit codes: `0` answered, `2` timed out, `1` not running / error. On success it prints the result JSON to stdout. To pass anything richer than a title + body (choices, a scale, a flow theme), use the MCP tool — the CLI `ask` only takes `--body` and `--timeout`.
+Exit codes:
 
-## The `ask_user` tool
+- `0`: answered
+- `2`: timed out
+- `1`: not running / error
 
-```jsonc
+The CLI only supports title, body, and timeout. For choices, custom scales, or
+panel sequencing, prefer the MCP tool.
+
+## Common patterns
+
+### Confirm before something irreversible
+
+```json
 {
-  "title": "How focused do you feel right now?",  // the question (required)
-  "body_md": "Markdown is supported here.",        // optional
-  "input": { "kind": "scale" },  // text | voice_text | choice | scale | confirm | none
-  "choices": ["Deep work", "Meetings", "Scattered"],  // required for kind:choice
-  "flow": "ema",       // color theme: mood | question | ema | reminder | ambient
-  "progress": { "step": 2, "total": 5 },  // dot pagination for multi-step flows
-  "timeout_s": 120     // default 120
+  "title": "Force-push to main? This rewrites shared history.",
+  "input": { "kind": "confirm" },
+  "flow": "reminder",
+  "timeout_s": 90
 }
 ```
 
-Returns `{"answer": "...", "via": "text"|"choice", "elapsed_s": 1.4}`, or
-`{"answered": false, "prompt_id": "p_3"}` on timeout.
+Proceed only on `"answer":"yes"`. A timeout is **not** approval.
 
-### Choosing the input kind
-
-| kind | use for | answer you get back |
-|---|---|---|
-| `choice` | pick one of N options (provide `choices`) | the chosen string |
-| `scale` | a rating — **built-in scale is fixed 1–7** | the number as a string ("5") |
-| `confirm` | yes/no before an action | `"yes"` or `"no"` |
-| `text` | free-form input, names, sentences | the typed text |
-| `voice_text` | same as text, with a mic affordance | the text |
-| `none` | show information, no answer needed | (auto-dismisses) |
-
-### Flows = color themes (pick by intent)
-
-`mood` (warm), `question` (neutral, the default feel), `ema` (check-in/survey), `reminder` (calm), `ambient` (quiet/info). They only change the panel color; pick the one that matches the moment.
-
-## Patterns
-
-**Confirm before something irreversible** — the highest-value use:
+### Pick one of N
 
 ```json
-{ "title": "Force-push to main? This rewrites shared history.",
-  "input": { "kind": "confirm" }, "flow": "reminder", "timeout_s": 90 }
-```
-Proceed only on `"answer": "yes"`. On timeout (`answered: false`), do NOT proceed — treat it as "no decision".
-
-**Pick one of N:**
-
-```json
-{ "title": "Which database for this feature?",
+{
+  "title": "Which database for this feature?",
   "input": { "kind": "choice" },
-  "choices": ["Postgres", "SQLite", "in-memory"], "flow": "question" }
-```
-
-**Multi-step questionnaire** — prefer the [`ask_sequence`](#the-ask_sequence-tool--several-questions-in-one-panel) tool, which keeps the panel up and advances instantly between questions. Only hand-roll a loop of single `ask_user` calls (carrying `progress` yourself) when the next question genuinely depends on the previous answer:
-
-```json
-{ "title": "Energy level?", "input": { "kind": "scale" },
-  "flow": "ema", "progress": { "step": 1, "total": 3 } }
-```
-Fire them sequentially, each blocking on the previous answer. If any step times out, stop and don't record a partial result.
-
-## The `ask_sequence` tool — several questions in one panel
-
-When you have a short questionnaire — a few related questions where the panel should stay up and advance instantly between them — call `ask_sequence` instead of firing `ask_user` N times. The questions run back-to-back in a single panel: answering one swaps the content to the next with no hide/reshow gap, and the panel hides only after the last.
-
-```jsonc
-{
-  "questions": [ /* an array of ask_user args, in order */ ],
-  "flow": "ema"   // optional default flow applied to any question that lacks its own
+  "choices": ["Postgres", "SQLite", "In-memory"],
+  "flow": "question"
 }
 ```
 
-- **Progress dots auto-fill.** You don't need to set `progress` on each question — `ask_sequence` fills `{step: i+1, total: N}` for any question that omits it, so the dots advance 1/3 → 2/3 → 3/3 on their own.
-- **Per-question timeout ends the run early.** If a question times out, the run stops there. The returned `answers` array is exactly as long as the user got: the last entry is then the `{answered: false, prompt_id}` timeout shape, and no later questions are shown.
-- **Answers come back as an ordered array** aligned to `questions`. Returns `{"answers": [ {answer, via, elapsed_s}, ... ]}`. Each question is also recorded as its own history row, same as `ask_user`.
+### Custom 1–N scale via `a2ui`
 
-A concrete 3-question check-in — a mood scale (custom 1–5 via `a2ui`), a choice, then a short text:
-
-```json
-{
-  "flow": "ema",
-  "questions": [
-    {
-      "title": "How's your mood right now?",
-      "timeout_s": 60,
-      "a2ui": [
-        { "version": "v0.9", "createSurface": { "surfaceId": "main", "catalogId": "cenno:catalog/v1" } },
-        { "version": "v0.9", "updateComponents": { "surfaceId": "main", "components": [
-          { "id": "root",  "component": "Column", "children": ["col"] },
-          { "id": "col",   "component": "Column", "children": ["title", "scale"] },
-          { "id": "title", "component": "Text", "text": "How's your mood right now?", "variant": "h2" },
-          { "id": "scale", "component": "Scale", "min": 1, "max": 5,
-            "minLabel": "low", "maxLabel": "great", "value": { "path": "/scale" },
-            "selectAction": { "event": { "name": "submit-scale",
-              "context": { "value": { "path": "/scale" }, "via": "choice" } } } }
-        ] } },
-        { "version": "v0.9", "updateDataModel": { "surfaceId": "main", "path": "/", "value": {} } }
-      ]
-    },
-    {
-      "title": "What's pulling at your attention?",
-      "input": { "kind": "choice" },
-      "choices": ["Work", "People", "Body", "Nothing in particular"],
-      "timeout_s": 60
-    },
-    {
-      "title": "Anything you want to note?",
-      "input": { "kind": "text" },
-      "timeout_s": 60
-    }
-  ]
-}
-```
-
-You'll get back `{"answers": ["4"-shaped, "Work"-shaped, "…text…"-shaped]}` — three ordered entries (fewer if a step timed out). Prefer `ask_sequence` over a hand-rolled loop of `ask_user` calls whenever the questions belong together: it keeps the panel up and the advance is instant.
-
-## Custom scales (1–5, custom endpoints) via `a2ui`
-
-The built-in `scale` is hard-wired to 1–7. For any other range or custom endpoint labels, send a rich `a2ui` payload instead of `input`/`choices`. It is an array of three A2UI v0.9 messages; the catalog is always `cenno:catalog/v1`:
+Use `a2ui` when the built-in 1-7 scale is wrong. The catalog is always
+`cenno:catalog/v1`.
 
 ```json
 {
@@ -396,70 +186,61 @@ The built-in `scale` is hard-wired to 1–7. For any other range or custom endpo
   "a2ui": [
     { "version": "v0.9", "createSurface": { "surfaceId": "main", "catalogId": "cenno:catalog/v1" } },
     { "version": "v0.9", "updateComponents": { "surfaceId": "main", "components": [
-      { "id": "root",  "component": "Column", "children": ["col"] },
-      { "id": "col",   "component": "Column", "children": ["title", "body", "scale"] },
+      { "id": "root", "component": "Column", "children": ["col"] },
+      { "id": "col", "component": "Column", "children": ["title", "body", "scale"] },
       { "id": "title", "component": "Text", "text": "Mood today", "variant": "h2" },
-      { "id": "body",  "component": "Text", "text": "1 — drained · 5 — great" },
-      { "id": "scale", "component": "Scale", "min": 1, "max": 5,
-        "minLabel": "drained", "maxLabel": "great", "value": { "path": "/scale" },
-        "selectAction": { "event": { "name": "submit-scale",
-          "context": { "value": { "path": "/scale" }, "via": "choice" } } } }
+      { "id": "body", "component": "Text", "text": "1 — drained · 5 — great" },
+      { "id": "scale", "component": "Scale", "min": 1, "max": 5, "minLabel": "drained", "maxLabel": "great",
+        "value": { "path": "/scale" },
+        "selectAction": { "event": { "name": "submit-scale", "context": { "value": { "path": "/scale" }, "via": "choice" } } } }
     ] } },
     { "version": "v0.9", "updateDataModel": { "surfaceId": "main", "path": "/", "value": {} } }
   ]
 }
 ```
 
-The result text is still `{"answer":"3","via":"choice",...}`. Boundary limits: ≤200 components, ≤256 KiB, catalog must be `cenno:catalog/v1` — invalid payloads return a tool error you can correct and retry.
+Result shape is still `{"answer":"3","via":"choice",...}`.
 
-## Etiquette (important)
+## Etiquette
 
-- **Ask only when the answer changes your action.** Don't narrate options you'll pursue regardless.
-- **One question per panel.** Keep titles short; put detail in `body_md`.
-- **Set a sane `timeout_s`.** A timeout is a real outcome — handle `answered: false` (skip, default, or abort), never loop re-asking.
-- **The user may be paused or in fullscreen** (cenno's quiet mode). A timed-out prompt may simply mean they didn't see it — fall back gracefully, don't spam.
-- Every answer is recorded in the user's local history; you don't need to log it yourself.
+- Ask only when the answer changes the action.
+- Keep one question per panel.
+- Put detail in `body_md`, not the title.
+- Set a sane timeout and respect it.
+- Do not spam prompts if the app is paused or the panel is suppressed in
+  fullscreen.
+- Do not log answers yourself unless the user explicitly enabled answer logging.
 
-## Driving cenno over a raw socket (no MCP client)
+## Setup mode
 
-If you must call cenno from a plain script (no MCP runtime), pipe JSON-RPC through the stdio bridge — initialize, then `tools/call`:
+Run setup when:
 
-```bash
-BIN=/Applications/cenno.app/Contents/MacOS/cenno
-printf '%s\n' \
- '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"x","version":"1"}}}' \
- '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
- '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ask_user","arguments":{"title":"Ship it?","input":{"kind":"confirm"},"timeout_s":60}}}' \
- | "$BIN" --mcp-stdio
-```
-Read stdout line by line until the line whose `id` is `2`; its `result.content[0].text` is the answer JSON. Keep stdin open until then. Tip: if cenno is cold, the first call can lose a socket race — launch `"$BIN" --tray` and wait for `~/Library/Application Support/app.cenno/mcp.sock` to exist before the first `ask_user`.
+- the user says "set up cenno", "configure cenno", or similar
+- the `cenno` MCP tool is missing from the project
+- an `ask_user` call fails with "not running / not found"
+- the host-specific skill config is missing and the user is about to rely on
+  cenno for non-trivial work
 
-If cenno isn't installed or reachable, fall back to whatever local prompt you have (e.g. `osascript` dialogs) — don't block on it.
-
----
-
-## Setting up cenno
-
-Do this when the `ask_user` tool is missing from a project, or an `ask_user` call fails with "not running / not found". **macOS only** — on other platforms there is no cenno; fall back to another prompt mechanism.
-
-### 1. Confirm it's installed
-
-The canonical binary path is `/Applications/cenno.app/Contents/MacOS/cenno`:
+### 1. Confirm installation
 
 ```bash
 test -x /Applications/cenno.app/Contents/MacOS/cenno && echo installed || echo missing
 ```
 
-If missing, tell the user to install it (don't build it for them unless they ask):
+If missing, tell the user to install cenno:
 
-- **DMG:** download the latest from https://github.com/glebis/cenno/releases/latest (signed & notarized, Apple Silicon, macOS 12+), drag cenno to Applications.
-- **Homebrew:** `brew install --cask glebis/tap/cenno`
+- DMG: <https://github.com/glebis/cenno/releases/latest>
+- Homebrew: `brew install --cask glebis/tap/cenno`
 
-If it's installed in a non-standard location, find it: `mdfind "kMDItemCFBundleIdentifier == 'app.cenno'"`.
+If installed in a non-standard location:
 
-### 2. Add it to the project's MCP config
+```bash
+mdfind "kMDItemCFBundleIdentifier == 'app.cenno'"
+```
 
-Merge into the project's `.mcp.json` (use the absolute path from step 1):
+### 2. Add cenno to the project's `.mcp.json`
+
+Merge:
 
 ```json
 {
@@ -472,7 +253,7 @@ Merge into the project's `.mcp.json` (use the absolute path from step 1):
 }
 ```
 
-`--mcp-stdio` auto-launches the app in the background, so nothing else needs starting. The MCP client must be restarted/reloaded to pick up the new server (e.g. restart the Claude Code session).
+Then restart or reload the host agent session so it picks up the new MCP server.
 
 ### 3. Verify the round-trip
 
@@ -480,4 +261,153 @@ Merge into the project's `.mcp.json` (use the absolute path from step 1):
 /Applications/cenno.app/Contents/MacOS/cenno ask "cenno setup check — tap or ignore" --timeout 8
 ```
 
-A panel appears and the answer (or `{"answered": false, ...}` after 8s) prints as JSON → working. `cenno is not running — start it…` → it couldn't launch; recheck step 1. The socket lives at `~/Library/Application Support/app.cenno/mcp.sock`.
+A panel or timeout JSON means the app is reachable. If it still fails, do not
+pretend setup succeeded.
+
+## Host-specific default setup wizard
+
+Use cenno itself for the wizard if available. If not, use the host-specific
+fallback prompt from the relevant reference file. Ask:
+
+1. default timeout
+2. default flow theme
+3. whether to log answers
+4. log file path, only if logging is enabled
+
+Suggested payloads:
+
+```json
+{
+  "title": "How long should cenno wait for your answer by default?",
+  "input": { "kind": "choice" },
+  "choices": ["30 seconds", "60 seconds", "90 seconds", "2 minutes"],
+  "flow": "question",
+  "timeout_s": 60
+}
+```
+
+```json
+{
+  "title": "Which panel color feels right for most questions?",
+  "input": { "kind": "choice" },
+  "choices": ["question — neutral cobalt", "ema — teal check-in", "mood — warm coral", "reminder — calm slate", "ambient — quiet dark"],
+  "flow": "question",
+  "timeout_s": 60
+}
+```
+
+```json
+{
+  "title": "Should cenno log every answer to a file?",
+  "body_md": "Useful for journaling or context-building loops.",
+  "input": { "kind": "confirm" },
+  "flow": "question",
+  "timeout_s": 60
+}
+```
+
+```json
+{
+  "title": "Where should cenno write the log?",
+  "body_md": "Enter a full path, e.g. ~/Brains/brain/Daily/cenno-log.md",
+  "input": { "kind": "text" },
+  "flow": "question",
+  "timeout_s": 90
+}
+```
+
+Map:
+
+- `"30 seconds" -> 30`
+- `"60 seconds" -> 60`
+- `"90 seconds" -> 90`
+- `"2 minutes" -> 120`
+- flow value = text before the dash
+- blank log file path = `~/Desktop/cenno-log.md`
+
+Write the result to the host-specific skill config path from the reference file:
+
+```jsonc
+{
+  "default_timeout_s": 120,
+  "default_flow": "question",
+  "log_answers": false,
+  "log_file": "~/Desktop/cenno-log.md",
+  "preferred_input": "mcp"
+}
+```
+
+## Configuring the cenno app (`~/.cenno`)
+
+This is separate from the host skill config. The app config changes cenno itself.
+
+Read existing values first:
+
+```bash
+cat ~/.cenno/config.json 2>/dev/null || echo "{}"
+```
+
+Then ask, ideally with `ask_sequence`:
+
+- panel width: `Compact (380)` / `Default (420)` / `Roomy (460)` / `Wide (520)`
+- panel position: `Top-right` / `Top-left` / `Bottom-right` / `Bottom-left` /
+  `Center` / `Remember where I drag it`
+- default flow: `mood` / `question` / `ema` / `reminder` / `ambient`
+- default timeout: `30 seconds` / `60 seconds` / `90 seconds` / `2 minutes`
+
+Optional add-ons:
+
+- custom widget: `No thanks` / `rating5 (1–5 scale)` / `nps (0–10 scale)`
+- recolor flow theme: `Leave the built-in colors` / `Let me name a flow + color`
+
+Write `~/.cenno/config.json` with only the chosen overrides and write
+`~/.cenno/tokens.json` only when the user chose a custom flow color. Full shape:
+
+- `docs/CONFIG.md`
+- `docs/examples/dot-cenno/`
+
+Tell the user to relaunch cenno when finished because `~/.cenno` is read at app
+launch.
+
+## Raw socket bridge
+
+If you must call cenno from a plain script without an MCP runtime, use the
+stdio bridge:
+
+```bash
+BIN=/Applications/cenno.app/Contents/MacOS/cenno
+printf '%s\n' \
+ '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"x","version":"1"}}}' \
+ '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+ '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ask_user","arguments":{"title":"Ship it?","input":{"kind":"confirm"},"timeout_s":60}}}' \
+ | "$BIN" --mcp-stdio
+```
+
+Read stdout until the line with `id: 2`; its `result.content[0].text` is the
+answer JSON.
+
+## Explicit fallback rules
+
+### macOS + cenno tool available
+
+Use cenno normally.
+
+### macOS + app installed, tool missing
+
+Wire cenno into `.mcp.json`, reload the host session, or use the CLI until the
+tool is available.
+
+### macOS + app missing
+
+Offer installation, then either stop for user action or use the host-native
+prompt fallback if the task still needs a human answer immediately.
+
+### non-macOS
+
+Do not attempt cenno app setup. Use the host agent's native prompting flow and
+say that cenno is macOS only.
+
+### no tool, no app, no host fallback
+
+Ask the user directly in chat if the decision is required. For risky or
+irreversible actions, do not proceed on an assumption.
