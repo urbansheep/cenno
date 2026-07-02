@@ -6,7 +6,7 @@
 
 **cenno is a macOS app that lets AI agents ask you questions through minimal floating panels — and get your answer back as structured data.**
 
-If you run MCP-capable agents (Claude Code, Claude Desktop, OpenClaw, Hermes, or any other agent that speaks the [Model Context Protocol](https://modelcontextprotocol.io)), cenno gives them a polite way to reach you: a small panel slides over whatever you're doing — without stealing your keyboard focus — you tap or type, and the agent receives `{answer, via, elapsed_s}` as the tool result. Every exchange is recorded locally, so your answers become your own queryable dataset.
+If you run MCP-capable agents (Claude Code, Claude Desktop, Codex, OpenClaw, Hermes, or any other agent that speaks the [Model Context Protocol](https://modelcontextprotocol.io)), cenno gives them a polite way to reach you: a small panel slides over whatever you're doing — without stealing your keyboard focus — you tap or type, and the agent receives `{answer, via, elapsed_s}` as the tool result. Every exchange is recorded locally, so your answers become your own queryable dataset.
 
 Built for time-sensitive, low-friction interactions: mood check-ins, EMA questionnaires, quick decisions, reminders.
 
@@ -77,17 +77,24 @@ A panel appears; your answer prints as JSON. cenno auto-launches if it isn't run
 
 ## Agent skill
 
-Want your agent to ask *well* — pick the right input kind, sensible flows, graceful timeouts — and to wire cenno into a project itself? Install the ready-made [`cenno` skill](skills/cenno). It bundles `ask_user` usage, custom 1–N scales, etiquette, and a setup mode.
+Want your agent to ask *well* — pick the right input kind, sensible flows, graceful timeouts — and to wire cenno into a project itself? Install the ready-made [`cenno` skill](skills/cenno). It bundles `ask_user` usage, custom 1–N scales, etiquette, setup mode, and host-specific guidance for Claude and Codex.
 
-**Install via [`npx skills`](https://github.com/vercel-labs/skills):**
+**Claude Code / Claude Desktop via [`npx skills`](https://github.com/vercel-labs/skills):**
 
 ```bash
 npx skills add https://github.com/glebis/cenno/tree/main/skills/cenno
 ```
 
+**Codex from a clone of this repo:**
+
+```bash
+node scripts/sync-codex-skill.mjs --repo-local   # generates .codex/skills/cenno
+node scripts/sync-codex-skill.mjs --global       # installs to ~/.codex/skills/cenno
+```
+
 **Or just ask your agent (install via prompt):**
 
-> Install the cenno agent skill from https://github.com/glebis/cenno/tree/main/skills/cenno — copy it into my Claude skills directory.
+> Install the cenno agent skill from https://github.com/glebis/cenno/tree/main/skills/cenno — use the right skill directory for my host agent, including Codex if that's what I'm running.
 
 Once installed it activates on its own whenever a task calls for asking the user, running a check-in, or setting cenno up.
 

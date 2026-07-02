@@ -26,7 +26,8 @@ src-tauri/src/          Rust backend
 tokens/tokens.json      W3C DTCG design tokens — single source of truth for styling
 docs/design/            TOKENS.md (design system), BRAND.md (the mark)
 docs/superpowers/       spec → plan → review trail the app was built from
-skills/cenno/           agent skill teaching ask_user etiquette + setup
+skills/cenno/           canonical source skill package for Claude, Codex, and other MCP agents
+.codex/skills/cenno/    generated repo-local Codex skill artifact (refresh via scripts/sync-codex-skill.mjs)
 scripts/                smoke.sh, demo.sh (fire test prompts), visual-qa.sh
 ```
 
